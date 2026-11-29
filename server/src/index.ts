@@ -1,11 +1,12 @@
+import {DurableObject} from 'cloudflare:workers';
 import {Hono} from 'hono';
 import {cors} from 'hono/cors';
 import {sign,verify} from 'hono/jwt';
-import {MongoClient,ObjectId} from 'mongodb';
+import {MongoClient,ObjectId,Db} from 'mongodb';
 import bcrypt from 'bcryptjs';
-type Env={Bindings:{MONGODB_URI:string;JWT_SECRET:string;ALLOWED_ORIGIN?:string;AI:{run:(model:string,input:any)=>Promise<any>}}};
-const app=new Hono<Env>();let client:MongoClient|null=null;
-async function database(e:Env['Bindings']){if(!e.MONGODB_URI)throw Error('MONGODB_URI is not configured');if(!client){client=new MongoClient(e.MONGODB_URI,{serverSelectionTimeoutMS:10000,maxPoolSize:5});await client.connect()}return client.db('DoctorConnect')}
+type Env={Bindings:{MONGODB_URI:string;JWT_SECRET:string;ALLOWED_ORIGIN?:string;AI:{run:(model:string,input:any)=>Promise<any>};DB?:Db;MONGODB_CONNECTION:DurableObjectNamespace<DoctorConnectDatabase>}};
+const app=new Hono<Env>();
+async function database(e:Env['Bindings']){if(!e.DB)throw Error('Database binding is unavailable.');return e.DB;}
 const err=(c:any,s:number,error:string)=>c.json({error},s),emailOk=(v:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),oid=(v:string)=>ObjectId.isValid(v)?new ObjectId(v):null;
 app.use('*',async(c,n)=>cors({origin:c.env.ALLOWED_ORIGIN||'*',allowMethods:['GET','POST','PUT','DELETE','OPTIONS'],allowHeaders:['Content-Type','Authorization']})(c,n));
 const protect=async(c:any,n:any)=>{const h=c.req.header('Authorization')||'';if(!h.startsWith('Bearer '))return err(c,401,'Please sign in.');try{const u=await verify(h.slice(7),c.env.JWT_SECRET);if(!u.sub)throw Error();c.set('user',u);await n()}catch{return err(c,401,'Session expired or invalid. Please sign in again.')}};
@@ -27,4 +28,41 @@ app.delete('/api/appointments/:id',protect,async c=>{try{const id=oid(c.req.para
 app.post('/api/ai/specialty',protect,async c=>{try{const symptoms=String((await c.req.json()).symptoms||'').trim();if(symptoms.length<8||symptoms.length>1200)return err(c,400,'Describe your concern in 8–1200 characters.');const out=await c.env.AI.run('@cf/meta/llama-3.1-8b-instruct',{messages:[{role:'system',content:'You are a cautious healthcare navigation assistant, not a doctor. Never diagnose or prescribe. Suggest one or two medical specialties to consider and explain briefly. For chest pain, difficulty breathing, stroke signs, severe bleeding, fainting or possible emergency, advise immediate emergency care first. Keep under 150 words and state that clinician assessment is needed.'},{role:'user',content:symptoms}],max_tokens:240,temperature:0.2});return c.json({guidance:String(out?.response||'Please consult a qualified healthcare professional.'),disclaimer:'General information only; not a diagnosis or treatment recommendation.'})}catch(e){console.error(e);return err(c,503,'AI guidance is temporarily unavailable. Please seek professional advice.')}});
 app.notFound(c=>err(c,404,'Route not found.'));
 app.onError((e,c)=>{console.error(e);return err(c,500,'Unexpected server error.')});
-export default app;
+export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
+  private client: MongoClient;
+
+  constructor(ctx: DurableObjectState, env: Env['Bindings']) {
+    super(ctx, env);
+    this.client = new MongoClient(env.MONGODB_URI, {
+      maxPoolSize: 1,
+      minPoolSize: 0,
+      serverSelectionTimeoutMS: 10000,
+      maxIdleTimeMS: 20000
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    try {
+      await this.client.connect();
+      const bindings = {...this.env, DB: this.client.db('DoctorConnect')};
+      return await app.fetch(request, bindings);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      const cause = err.cause instanceof Error ? err.cause.message : String(err.cause || '');
+      console.error('DoctorConnect MongoDB connection failed', {
+        name: err.name,
+        message: err.message,
+        cause
+      });
+      return Response.json({error: 'Database connection failed. Check Worker logs for diagnostic details.'}, {status: 503});
+    }
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
+    const id = env.MONGODB_CONNECTION.idFromName('doctorconnect-mongodb');
+    const stub = env.MONGODB_CONNECTION.get(id);
+    return stub.fetch(request);
+  }
+};
