@@ -1,1 +1,3 @@
-MONGODB_URI=mongodb+srv://USERNAME:PASSWORD@YOUR-CLUSTER.mongodb.net/doctorconnect?retryWrites=true&w=majority\nJWT_SECRET=replace-with-a-long-random-secret-at-least-32-characters\nALLOWED_ORIGIN=http://localhost:5173\n
+MONGODB_URI=mongodb+srv://USERNAME:PASSWORD@YOUR-CLUSTER.mongodb.net/doctorconnect?retryWrites=true&w=majority
+JWT_SECRET=replace-with-a-long-random-secret-at-least-32-characters
+ALLOWED_ORIGIN=http://localhost:5173
