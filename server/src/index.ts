@@ -5,7 +5,7 @@ import {MongoClient,ObjectId} from 'mongodb';
 import bcrypt from 'bcryptjs';
 type Env={Bindings:{MONGODB_URI:string;JWT_SECRET:string;ALLOWED_ORIGIN?:string;AI:{run:(model:string,input:any)=>Promise<any>}}};
 const app=new Hono<Env>();let client:MongoClient|null=null;
-async function database(e:Env['Bindings']){if(!e.MONGODB_URI)throw Error('MONGODB_URI is not configured');if(!client){client=new MongoClient(e.MONGODB_URI,{serverSelectionTimeoutMS:10000,maxPoolSize:5});await client.connect()}return client.db('doctorconnect')}
+async function database(e:Env['Bindings']){if(!e.MONGODB_URI)throw Error('MONGODB_URI is not configured');if(!client){client=new MongoClient(e.MONGODB_URI,{serverSelectionTimeoutMS:10000,maxPoolSize:5});await client.connect()}return client.db('DoctorConnect')}
 const err=(c:any,s:number,error:string)=>c.json({error},s),emailOk=(v:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),oid=(v:string)=>ObjectId.isValid(v)?new ObjectId(v):null;
 app.use('*',async(c,n)=>cors({origin:c.env.ALLOWED_ORIGIN||'*',allowMethods:['GET','POST','PUT','DELETE','OPTIONS'],allowHeaders:['Content-Type','Authorization']})(c,n));
 const protect=async(c:any,n:any)=>{const h=c.req.header('Authorization')||'';if(!h.startsWith('Bearer '))return err(c,401,'Please sign in.');try{const u=await verify(h.slice(7),c.env.JWT_SECRET);if(!u.sub)throw Error();c.set('user',u);await n()}catch{return err(c,401,'Session expired or invalid. Please sign in again.')}};
