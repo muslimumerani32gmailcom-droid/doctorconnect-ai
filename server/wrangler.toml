@@ -1,0 +1,1 @@
+name = "doctorconnect-ai-api"\nmain = "src/index.ts"\ncompatibility_date = "2025-01-15"\ncompatibility_flags = ["nodejs_compat"]\n\n[ai]\nbinding = "AI"\n\n[vars]\nALLOWED_ORIGIN = "http://localhost:5173"\n
