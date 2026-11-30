@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 binding = "AI"
 
 [vars]
-ALLOWED_ORIGIN = "https://doctorconnect-ai.vercel.app"
+ALLOWED_ORIGIN = "https://doctorconnectai.vercel.app"
 
 [observability]
 enabled = true
