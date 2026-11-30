@@ -78,6 +78,8 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
 
 export default {
   async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
+    const diagnosticUrl = new URL(request.url);
+
     // Temporary TLS diagnostic: verify Atlas TLS handshake independently of the MongoDB driver.
     if (request.method === 'GET' && diagnosticUrl.pathname === '/health/tls') {
       const hosts = [
@@ -108,7 +110,6 @@ export default {
     }
 
     // Temporary network diagnostic: test TCP reachability to Atlas without MongoDB auth.
-    const diagnosticUrl = new URL(request.url);
     if (request.method === 'GET' && diagnosticUrl.pathname === '/health/tcp') {
       const hosts = [
         'ac-wehreal-shard-00-00.luahet0.mongodb.net',
