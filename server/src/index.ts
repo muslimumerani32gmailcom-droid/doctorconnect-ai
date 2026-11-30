@@ -61,6 +61,23 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
 
 export default {
   async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
+    // Answer browser CORS preflight requests at the Worker edge. These requests
+    // do not need a MongoDB connection and must not wake the database Durable Object.
+    if (request.method === 'OPTIONS') {
+      const origin = request.headers.get('Origin');
+      const allowedOrigin = env.ALLOWED_ORIGIN || '*';
+      const headers = new Headers({
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Max-Age': '86400',
+        'Vary': 'Origin'
+      });
+      if (allowedOrigin === '*' || origin === allowedOrigin) {
+        headers.set('Access-Control-Allow-Origin', allowedOrigin === '*' ? '*' : allowedOrigin);
+      }
+      return new Response(null, { status: 204, headers });
+    }
+
     const id = env.MONGODB_CONNECTION.idFromName('doctorconnect-mongodb');
     const stub = env.MONGODB_CONNECTION.get(id);
     return stub.fetch(request);
