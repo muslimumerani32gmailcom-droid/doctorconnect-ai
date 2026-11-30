@@ -41,6 +41,45 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
       serverSelectionTimeoutMS: 10000,
       maxIdleTimeMS: 20000
     });
+
+    // Temporary diagnostics: capture the driver's real server discovery and
+    // heartbeat failures without logging connection strings or credentials.
+    this.client.on('serverHeartbeatFailed', (event: any) => {
+      const failure = event.failure;
+      console.error('MongoDB heartbeat failed', JSON.stringify({
+        connectionId: String(event.connectionId || ''),
+        duration: event.duration,
+        failureName: failure?.name || null,
+        failureMessage: failure?.message || null,
+        failureCode: failure?.code || null
+      }));
+    });
+
+    this.client.on('serverDescriptionChanged', (event: any) => {
+      const error = event.newDescription?.error;
+      console.error('MongoDB server description changed', JSON.stringify({
+        address: String(event.address || ''),
+        previousType: event.previousDescription?.type || null,
+        newType: event.newDescription?.type || null,
+        errorName: error?.name || null,
+        errorMessage: error?.message || null
+      }));
+    });
+
+    this.client.on('topologyDescriptionChanged', (event: any) => {
+      console.error('MongoDB topology changed', JSON.stringify({
+        previousType: event.previousDescription?.type || null,
+        newType: event.newDescription?.type || null,
+        servers: Array.from(event.newDescription?.servers?.entries?.() || []).map(
+          ([address, server]: [string, any]) => ({
+            address,
+            type: server.type,
+            errorName: server.error?.name || null,
+            errorMessage: server.error?.message || null
+          })
+        )
+      }));
+    });
   }
 
   async fetch(request: Request): Promise<Response> {
