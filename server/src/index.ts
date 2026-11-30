@@ -78,6 +78,35 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
 
 export default {
   async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
+    // Temporary TLS diagnostic: verify Atlas TLS handshake independently of the MongoDB driver.
+    if (request.method === 'GET' && diagnosticUrl.pathname === '/health/tls') {
+      const hosts = [
+        'ac-wehreal-shard-00-00.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-01.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-02.luahet0.mongodb.net'
+      ];
+      const tests = await Promise.all(hosts.map(async (hostname) => {
+        let socket: ReturnType<typeof connect> | undefined;
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          socket = connect({hostname, port: 27017, secureTransport: 'on'});
+          await Promise.race([
+            socket.opened,
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error('TLS connection timed out after 7 seconds')), 7000);
+            })
+          ]);
+          return {hostname, port: 27017, tlsConnected: true};
+        } catch (error) {
+          return {hostname, port: 27017, tlsConnected: false, error: error instanceof Error ? error.message : String(error)};
+        } finally {
+          if (timeout) clearTimeout(timeout);
+          try { socket?.close(); } catch {}
+        }
+      }));
+      return Response.json({test: 'Atlas TLS handshake', tests});
+    }
+
     // Temporary network diagnostic: test TCP reachability to Atlas without MongoDB auth.
     const diagnosticUrl = new URL(request.url);
     if (request.method === 'GET' && diagnosticUrl.pathname === '/health/tcp') {
