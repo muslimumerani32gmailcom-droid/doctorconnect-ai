@@ -59,15 +59,18 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
             roundTripTime: server.roundTripTime
           }))
         : [];
-      console.error('DoctorConnect MongoDB connection failed', {
+      const diagnostics = {
         name: err.name,
         message: err.message,
         cause,
         topologyType: topology?.constructor?.name || null,
-        serverDetails,
-        stack: err.stack
-      });
-      return Response.json({error: 'Database connection failed. Check Worker logs for diagnostic details.'}, {status: 503});
+        serverDetails
+      };
+      console.error('DoctorConnect MongoDB connection failed', JSON.stringify(diagnostics));
+      return Response.json({
+        error: 'Database connection failed.',
+        diagnostics
+      }, {status: 503});
     }
   }
 }
