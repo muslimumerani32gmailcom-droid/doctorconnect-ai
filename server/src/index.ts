@@ -11,7 +11,8 @@ const err=(c:any,s:number,error:string)=>c.json({error},s),emailOk=(v:string)=>/
 app.use('*',async(c,n)=>cors({origin:c.env.ALLOWED_ORIGIN||'*',allowMethods:['GET','POST','PUT','DELETE','OPTIONS'],allowHeaders:['Content-Type','Authorization']})(c,n));
 const protect=async(c:any,n:any)=>{const h=c.req.header('Authorization')||'';if(!h.startsWith('Bearer '))return err(c,401,'Please sign in.');try{const u=await verify(h.slice(7),c.env.JWT_SECRET);if(!u.sub)throw Error();c.set('user',u);await n()}catch{return err(c,401,'Session expired or invalid. Please sign in again.')}};
 const token=async(c:any,u:any)=>sign({sub:u._id.toString(),name:u.name,email:u.email,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+604800},c.env.JWT_SECRET);
-app.get('/health',c=>c.json({status:'ok',service:'DoctorConnect AI API'}));
+app.get('/health',c=>c.json({status:'ok',service:'DoctorConnect AI API',runtime:'Cloudflare Workers'}));
+app.get('/health/db',async c=>{try{const db=await database(c.env);await db.command({ping:1});return c.json({status:'ok',database:'connected',name:'MongoDB Atlas'})}catch(e){console.error('MongoDB health check failed',e);return err(c,503,'MongoDB connection failed. Check Cloudflare Worker logs for details.')}});
 app.post('/api/auth/signup',async c=>{try{const b=await c.req.json(),name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(name.length<2||name.length>70||!emailOk(email)||password.length<8||password.length>72)return err(c,400,'Enter a valid name, email and password (8–72 characters).');const users=(await database(c.env)).collection('users');if(await users.findOne({email}))return err(c,409,'An account with this email already exists.');const doc={name,email,passwordHash:await bcrypt.hash(password,12),createdAt:new Date()};const r=await users.insertOne(doc),u={...doc,_id:r.insertedId};return c.json({token:await token(c,u),user:{id:r.insertedId.toString(),name,email}},201)}catch(e){console.error(e);return err(c,500,'Could not create account. Check database configuration.')}});
 app.post('/api/auth/login',async c=>{try{const b=await c.req.json(),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(!emailOk(email)||!password)return err(c,400,'Enter your email and password.');const u=await(await database(c.env)).collection('users').findOne({email});if(!u||!await bcrypt.compare(password,u.passwordHash))return err(c,401,'Email or password is incorrect.');return c.json({token:await token(c,u),user:{id:u._id.toString(),name:u.name,email:u.email}})}catch(e){console.error(e);return err(c,500,'Could not sign in.')}});
 app.get('/api/auth/me',protect,c=>{const u=c.get('user');return c.json({user:{id:u.sub,name:u.name,email:u.email}})});
@@ -78,6 +79,19 @@ export default {
       return new Response(null, { status: 204, headers });
     }
 
+    // Keep the basic health endpoint independent of MongoDB so it can
+    // confirm that the Worker itself is deployed and responding.
+    const url = new URL(request.url);
+    if (request.method === 'GET' && url.pathname === '/health') {
+      return Response.json({
+        status: 'ok',
+        service: 'DoctorConnect AI API',
+        runtime: 'Cloudflare Workers'
+      });
+    }
+
+    // All database-backed routes, including /health/db, run through the
+    // Durable Object that owns the MongoDB client connection.
     const id = env.MONGODB_CONNECTION.idFromName('doctorconnect-mongodb');
     const stub = env.MONGODB_CONNECTION.get(id);
     return stub.fetch(request);
