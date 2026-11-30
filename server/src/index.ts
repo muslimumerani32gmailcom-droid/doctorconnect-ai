@@ -50,10 +50,22 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       const cause = err.cause instanceof Error ? err.cause.message : String(err.cause || '');
+      const topology = (err as any).reason;
+      const serverDetails = topology?.servers
+        ? Array.from(topology.servers.entries()).map(([address, server]: [string, any]) => ({
+            address,
+            type: server.type,
+            error: server.error?.message || server.error?.name || null,
+            roundTripTime: server.roundTripTime
+          }))
+        : [];
       console.error('DoctorConnect MongoDB connection failed', {
         name: err.name,
         message: err.message,
-        cause
+        cause,
+        topologyType: topology?.constructor?.name || null,
+        serverDetails,
+        stack: err.stack
       });
       return Response.json({error: 'Database connection failed. Check Worker logs for diagnostic details.'}, {status: 503});
     }
