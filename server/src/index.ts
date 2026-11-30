@@ -1,6 +1,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {connect} from 'cloudflare:sockets';
 import {connect as nodeTlsConnect} from 'node:tls';
+import {connect as nodeNetConnect} from 'node:net';
 import {Hono} from 'hono';
 import {cors} from 'hono/cors';
 import {sign,verify} from 'hono/jwt';
@@ -119,6 +120,40 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
 export default {
   async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
     const diagnosticUrl = new URL(request.url);
+
+    // Temporary Node.js TCP diagnostic: isolate Node net connectivity from TLS.
+    if (request.method === 'GET' && diagnosticUrl.pathname === '/health/node-tcp') {
+      const hosts = [
+        'ac-wehreal-shard-00-00.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-01.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-02.luahet0.mongodb.net'
+      ];
+      const tests = await Promise.all(hosts.map((hostname) => new Promise((resolve) => {
+        let settled = false;
+        let socket: any;
+        const finish = (result: any) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try { socket?.destroy(); } catch {}
+          resolve({hostname, port: 27017, ...result});
+        };
+        const timer = setTimeout(() => finish({connected: false, error: 'Node TCP connection timed out after 7 seconds'}), 7000);
+        try {
+          socket = nodeNetConnect({host: hostname, port: 27017});
+          socket.once('connect', () => finish({connected: true}));
+          socket.once('error', (error: any) => finish({
+            connected: false,
+            errorName: error?.name || null,
+            errorCode: error?.code || null,
+            error: error?.message || String(error)
+          }));
+        } catch (error) {
+          finish({connected: false, errorName: error instanceof Error ? error.name : null, error: error instanceof Error ? error.message : String(error)});
+        }
+      })));
+      return Response.json({test: 'Atlas Node.js TCP connection', tests});
+    }
 
     // Temporary Node.js TLS diagnostic: exercise the same Node TLS API used by the MongoDB driver.
     if (request.method === 'GET' && diagnosticUrl.pathname === '/health/node-tls') {
