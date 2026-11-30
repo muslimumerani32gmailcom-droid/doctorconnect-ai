@@ -207,7 +207,7 @@ export default {
     // All database-backed routes, including /health/db, run through the
     // Durable Object that owns the MongoDB client connection.
     const id = env.MONGODB_CONNECTION.idFromName('doctorconnect-mongodb');
-    const stub = env.MONGODB_CONNECTION.get(id);
+    const stub = env.MONGODB_CONNECTION.get(id, { locationHint: 'apac' });
     return stub.fetch(request);
   }
 };
