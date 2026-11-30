@@ -1,4 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
+import {connect} from 'cloudflare:sockets';
 import {Hono} from 'hono';
 import {cors} from 'hono/cors';
 import {sign,verify} from 'hono/jwt';
@@ -77,6 +78,35 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
 
 export default {
   async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
+    // Temporary network diagnostic: test TCP reachability to Atlas without MongoDB auth.
+    const diagnosticUrl = new URL(request.url);
+    if (request.method === 'GET' && diagnosticUrl.pathname === '/health/tcp') {
+      const hosts = [
+        'ac-wehreal-shard-00-00.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-01.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-02.luahet0.mongodb.net'
+      ];
+      const tests = await Promise.all(hosts.map(async (hostname) => {
+        let socket: ReturnType<typeof connect> | undefined;
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          socket = connect({hostname, port: 27017});
+          await Promise.race([
+            socket.opened,
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error('TCP connection timed out after 5 seconds')), 5000);
+            })
+          ]);
+          return {hostname, port: 27017, connected: true};
+        } catch (error) {
+          return {hostname, port: 27017, connected: false, error: error instanceof Error ? error.message : String(error)};
+        } finally {
+          if (timeout) clearTimeout(timeout);
+          try { socket?.close(); } catch {}
+        }
+      }));
+      return Response.json({test: 'Atlas TCP reachability', tests});
+    }
     // Answer browser CORS preflight requests at the Worker edge. These requests
     // do not need a MongoDB connection and must not wake the database Durable Object.
     if (request.method === 'OPTIONS') {
