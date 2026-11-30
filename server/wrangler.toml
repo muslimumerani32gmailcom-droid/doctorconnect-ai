@@ -16,14 +16,10 @@ enabled = true
 enabled = true
 invocation_logs = true
 
-[observability.traces]
-enabled = true
-
-
 [[durable_objects.bindings]]
 name = "MONGODB_CONNECTION"
 class_name = "DoctorConnectDatabase"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["DoctorConnectDatabase"]
+new_sqlite_classes = ["DoctorConnectDatabase"]
