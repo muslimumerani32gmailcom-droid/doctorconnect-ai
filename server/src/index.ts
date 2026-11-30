@@ -1,5 +1,6 @@
 import {DurableObject} from 'cloudflare:workers';
 import {connect} from 'cloudflare:sockets';
+import {connect as nodeTlsConnect} from 'node:tls';
 import {Hono} from 'hono';
 import {cors} from 'hono/cors';
 import {sign,verify} from 'hono/jwt';
@@ -118,6 +119,54 @@ export class DoctorConnectDatabase extends DurableObject<Env['Bindings']> {
 export default {
   async fetch(request: Request, env: Env['Bindings']): Promise<Response> {
     const diagnosticUrl = new URL(request.url);
+
+    // Temporary Node.js TLS diagnostic: exercise the same Node TLS API used by the MongoDB driver.
+    if (request.method === 'GET' && diagnosticUrl.pathname === '/health/node-tls') {
+      const hosts = [
+        'ac-wehreal-shard-00-00.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-01.luahet0.mongodb.net',
+        'ac-wehreal-shard-00-02.luahet0.mongodb.net'
+      ];
+      const tests = await Promise.all(hosts.map((hostname) => new Promise((resolve) => {
+        let settled = false;
+        const finish = (result: any, socket?: any) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try { socket?.destroy(); } catch {}
+          resolve({hostname, port: 27017, ...result});
+        };
+        const timer = setTimeout(() => finish({tlsConnected: false, error: 'Node TLS connection timed out after 7 seconds'}, socket), 7000);
+        let socket: any;
+        try {
+          socket = nodeTlsConnect({
+            host: hostname,
+            port: 27017,
+            servername: hostname,
+            rejectUnauthorized: true
+          });
+          socket.once('secureConnect', () => finish({
+            tlsConnected: true,
+            authorized: socket.authorized,
+            authorizationError: socket.authorizationError || null,
+            protocol: socket.getProtocol?.() || null
+          }, socket));
+          socket.once('error', (error: any) => finish({
+            tlsConnected: false,
+            errorName: error?.name || null,
+            errorCode: error?.code || null,
+            error: error?.message || String(error)
+          }, socket));
+        } catch (error) {
+          finish({
+            tlsConnected: false,
+            errorName: error instanceof Error ? error.name : null,
+            error: error instanceof Error ? error.message : String(error)
+          }, socket);
+        }
+      })));
+      return Response.json({test: 'Atlas Node.js TLS handshake', tests});
+    }
 
     // Temporary TLS diagnostic: verify Atlas TLS handshake independently of the MongoDB driver.
     if (request.method === 'GET' && diagnosticUrl.pathname === '/health/tls') {
